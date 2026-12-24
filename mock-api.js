@@ -6,6 +6,7 @@
   const MIN_LEAD_MINUTES = 10;
   const STORE_KEY = 'rooms_demo_store_v1';
   const SESSION_KEY = 'rooms_demo_uid';
+  const DEMO_ADMIN = '2451600310';
   const origFetch = window.fetch ? window.fetch.bind(window) : null;
 
   const clone = v => JSON.parse(JSON.stringify(v));
@@ -65,6 +66,7 @@
       const type = id === '601' ? '培训室' : '会议室';
       put('room', { id, name: type + id, kind: type, capacity: cap, location: id, tags: type + '使用', equipment: id === '608' ? '无' : '投影仪', state: '可用' });
     }
+    put('user', { id: DEMO_ADMIN, no: DEMO_ADMIN, name: '总负责人', group: GROUPS[0], phone: '13800000000', role: 'super', created: nowStr(), book: true, hash: hashPass(DEMO_ADMIN) });
     s.version = 1;
   }
   function persist(s) {
@@ -83,6 +85,15 @@
       persist(s);
     }
     if (!Array.isArray(s.history)) s.history = [];
+    if (s.migrate !== 2) {
+      const rec = Object.values(s.records).find(r => r.category === 'user' && (sv(r.payload, 'id') === DEMO_ADMIN || sv(r.payload, 'no') === DEMO_ADMIN));
+      const u = rec ? clone(rec.payload) : { id: DEMO_ADMIN, no: DEMO_ADMIN, name: '总负责人', group: GROUPS[0], phone: '13800000000', created: nowStr() };
+      u.no = DEMO_ADMIN; u.role = 'super'; u.book = true; u.hash = hashPass(DEMO_ADMIN);
+      s.records[sv(u, 'id')] = { category: 'user', payload: u };
+      s.migrate = 2;
+      bump(s);
+      persist(s);
+    }
     return s;
   }
 
