@@ -1,0 +1,212 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>人工智能创新中心 · 会议室预约</title>
+<link rel="stylesheet" href="element.css"><link rel="stylesheet" href="style.css?v=4"></head>
+<body><div id="app" v-cloak>
+<liquid-art v-if="!me||page==='会议室总览'"></liquid-art>
+<div v-if="!me" class="login"><div class="welcome">
+<div class="photo login-scene" :class="'space'+scene">
+<div class="scene-title">人工智能创新中心<h1>会议室预约</h1></div>
+<div class="scene-caption"><div aria-live="polite">{{scene==='601'?'培训室':'会议室'}} {{scene}}</div>
+<div class="scene-switch"><button v-for="num in ['608','607','601','609']" type="button" :aria-label="'预览'+num+'室'" :aria-pressed="scene===num" @click="scene=num"></button></div></div>
+</div>
+<form v-if="!registering&&!initNeeded" autocomplete="off" @submit.prevent="login">
+<h2>账号登录</h2>
+<label for="username">工号 / 学号</label>
+<input id="username" required autocomplete="off" placeholder="请输入工号或学号" v-model.trim="auth.id">
+<label for="password">密码</label>
+<div class="password-field"><input id="password" required :type="reveal?'text':'password'" placeholder="请输入密码" autocomplete="new-password" v-model="auth.password">
+<button type="button" :aria-label="reveal?'隐藏密码':'显示密码'" :title="reveal?'隐藏密码':'显示密码'" @click="reveal=!reveal">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path v-if="!reveal" d="M3 3L21 21"/></svg></button></div>
+<button class="primary" :disabled="signing">{{signing?'登录中…':'登录'}}</button>
+<p class="switch-line">还没有账号？<button type="button" class="link" @click="registering=true">立即注册</button></p>
+</form>
+<form v-else-if="initNeeded" autocomplete="off" @submit.prevent="doInit" class="reg-form">
+<h2>初始化总审核账号</h2>
+<small class="reg-note">系统还没有任何账号。初始化创建的账号为总审核，可管理人员、审核预约与会议室。</small>
+<label for="init-name">姓名</label><input id="init-name" required maxlength="20" v-model.trim="initForm.name">
+<label for="init-group">组别</label><select id="init-group" required v-model="initForm.group"><option v-for="g in groups">{{g}}</option></select>
+<label for="init-phone">联系电话</label><input id="init-phone" required type="tel" v-model.trim="initForm.phone">
+<label for="init-no">工号 / 学号</label><input id="init-no" required maxlength="20" placeholder="4–20 位数字或字母" v-model.trim="initForm.no">
+<label for="init-pass">密码</label><input id="init-pass" required type="password" autocomplete="new-password" minlength="6" placeholder="至少 6 位" v-model="initForm.password">
+<label for="init-pass2">确认密码</label><input id="init-pass2" required type="password" autocomplete="new-password" minlength="6" v-model="initForm.confirm">
+<button class="primary" :disabled="initBusy">{{initBusy?'创建中…':'创建账号'}}</button>
+<p class="switch-line">已有账号？<button type="button" class="link" @click="initNeeded=false">返回登录</button></p>
+</form>
+<form v-else autocomplete="off" @submit.prevent="doRegister" class="reg-form">
+<h2>注册账号</h2>
+<small class="reg-note">每个组别最多 2 个可预约账号；工号或学号只能注册一次。</small>
+<div class="reg-grid">
+<div><label for="reg-name">姓名</label><input id="reg-name" required maxlength="20" v-model.trim="reg.name"></div>
+<div><label for="reg-group">组别</label><select id="reg-group" required v-model="reg.group"><option v-for="g in groups">{{g}}</option></select></div>
+<div><label for="reg-phone">联系电话</label><input id="reg-phone" required type="tel" v-model.trim="reg.phone"></div>
+<div><label for="reg-no">工号 / 学号</label><input id="reg-no" required maxlength="20" placeholder="4–20 位数字或字母" v-model.trim="reg.no"></div>
+<div><label for="reg-pass">密码</label><input id="reg-pass" required type="password" autocomplete="new-password" minlength="6" placeholder="至少 6 位" v-model="reg.password"></div>
+<div><label for="reg-pass2">确认密码</label><input id="reg-pass2" required type="password" autocomplete="new-password" minlength="6" v-model="reg.confirm"></div>
+</div>
+<label class="checkbox"><input type="checkbox" v-model="reg.book">申请可预约权限（本组可预约账号未满时）</label>
+<button class="primary" :disabled="signing">{{signing?'提交中…':'注册'}}</button>
+<p class="switch-line">已有账号？<button type="button" class="link" @click="registering=false">返回登录</button></p>
+</form>
+</div></div>
+<template v-else>
+<main><header class="masthead"><div class="topline" :class="{management:superRole}">
+<div class="brand">人工智能创新中心</div>
+<nav aria-label="主导航"><button v-for="v in tabs" :key="v" :aria-current="page===v?'page':null" @click="go(v)">{{v}}<span v-if="v==='待我审批'&&pending.length">（{{pending.length}}）</span><span v-if="v==='通知提醒'&&unread.length">（{{unread.length}}）</span></button></nav>
+<div class="identity">{{me.name}}<span> · {{me.group}} · {{roleNames[me.role]}}</span><span v-if="canManage" class="live-dot" :title="'已同步 '+syncAt">实时同步</span><button @click="logout">退出</button></div>
+</div></header>
+<section><div v-if="page==='会议室总览'" class="hero"><small>{{day.slice(0,4)}} 年 {{day.slice(5,7)}} 月 {{day.slice(8)}} 日　星期{{'日一二三四五六'[new Date(day).getDay()]}}</small><h1>{{page}}</h1><button class="primary" v-if="canBook" @click="edit()">＋ 发起预约</button></div>
+<div v-else class="bar"><h1>{{page}}</h1><button v-if="page==='资源管理'" class="primary" @click="resource()">＋ 新增会议室</button></div>
+<el-alert v-for="a in alerts" :title="a" type="warning" :closable="false" show-icon></el-alert>
+<template v-if="page==='会议室总览'||page==='资源管理'">
+<div class="cards"><article v-for="(r,i) in rooms">
+<div class="photo" :class="'space'+r.id" :title="r.location+' · '+r.tags"></div>
+<div class="room-heading"><h2>{{displayRoom(r)}}</h2><small :class="{closed:r.state!=='可用'}">{{r.state}}</small></div>
+<p class="features"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-2q0-5 7-5t7 5v2M16 5q6 3 0 6m2 3q4 1 4 6"/></svg>{{r.capacity}} 人
+<svg viewBox="0 0 24 24"><path d="M2 4h20M4 4v12h16V4M12 16v5M8 21h8"/></svg>{{r.equipment==='无'?'无投影仪':r.equipment||'无设备'}}</p>
+<small v-if="r.location!==r.id||r.tags!==r.kind+'使用'">{{r.location}}　{{r.tags}}</small>
+<div class="bar" v-if="page==='会议室总览'"><button class="schedule-link" @click="room=room===r.id?'':r.id;$nextTick(()=> $refs.calendar.scrollIntoView({behavior:'smooth'}))">{{room===r.id?'全部排期':'查看排期'}}</button><button class="blue" :disabled="r.state!=='可用'||!canBook" @click="edit(null,r.id)">{{canBook?'预约':'仅查看'}}</button></div>
+<button v-else-if="superRole" @click="resource(r)">编辑资料</button></article></div>
+<div class="panel calendar" ref="calendar" v-if="page==='会议室总览'">
+<div class="planner"><h2>使用日历</h2>
+<div class="browse"><button aria-label="上一期" @click="day=shift(day,week?-7:-1)">‹</button><input aria-label="排期日期" type="date" :value="day" @change="day=$event.target.value||today()"><button aria-label="下一期" @click="day=shift(day,week?7:1)">›</button><button @click="day=today()">今天</button></div>
+<select aria-label="筛选会议室" v-model="room"><option value="">全部会议室</option><option v-for="r in rooms" :value="r.id">{{displayRoom(r)}}</option></select>
+<div class="mode"><button @click="week=false" :aria-pressed="!week">日</button><button @click="week=true" :aria-pressed="week">周</button></div></div>
+<div v-if="!week" ref="track" class="scroll timeline"><table><thead><tr><th>{{holiday(day)}}</th><th v-for="h in 24">{{String(h-1).padStart(2,'0')}}:00</th></tr></thead>
+<tbody><tr v-for="r in selected"><th>{{displayRoom(r)}}</th><td colspan="24"><div class="lane">
+<button v-for="h in 24" :disabled="!canBook||r.state!=='可用'||at(day,Math.min(h*60,1440-config.step)-config.step)<earliestSlot" :aria-label="r.name+' '+(h-1)+'点预约'" @click="selectHour(r,h-1)"><span>＋</span></button>
+<div v-for="b in slots(day,r.id)" class="booking" :class="{pending:b.status==='待审核',reserved:b.status==='固定排期',temp:b.mode==='临时借用',live:inUse(b)}" :style="laneStyle(b,day)" :title="fmt(b.start)+' – '+fmt(b.end)+' · '+(b.applicant||b.person||b.team)+' · '+(b.mode||'常规预约')+' · '+b.status" @click="detail=b"><span class="slot-time">{{fmt(b.start)}}–{{fmt(b.end)}}</span><span class="slot-who">{{b.applicant||b.person||b.team}}</span></div>
+</div></td></tr></tbody></table></div>
+<div v-else class="scroll week"><table><thead><tr><th>日期</th><th v-for="r in selected">{{displayRoom(r)}}</th></tr></thead>
+<tbody><tr v-for="d in dates"><td>{{d.slice(5)}} 周{{'日一二三四五六'[new Date(d).getDay()]}}<small>{{holiday(d)}}</small></td>
+<td v-for="r in selected"><mark class="warn" v-if="r.state!=='可用'">{{r.state}}</mark>
+<div class="slot" :class="{waiting:b.status==='待审核',fixed:b.status==='固定排期',loose:b.mode==='临时借用',live:inUse(b)}" v-for="b in slots(d,r.id)" @click="detail=b">{{fmt(b.start)}} – {{fmt(b.end)}}<br>{{b.applicant||b.person||b.team}}<br>{{b.status}} · {{b.mode||'常规预约'}}<span v-if="inUse(b)" class="live-tag">使用中</span></div>
+<button class="free" v-if="canBook&&r.state==='可用'&&d>=today()" @click="edit(null,r.id,d)">{{slots(d,r.id).length?'选择其他时段':'选择时段'}}</button></td></tr></tbody></table></div>
+<div v-if="!week" class="legend"><small>左右滑动查看全天，点击预约块看使用人详情，点击空白时段{{canBook?'预约':'（仅查看）'}}</small><span>不可选</span><span>已占用</span><span>待审核</span><span>固定排期</span><span class="temp-legend">临时借用</span><span class="live-legend">使用中</span></div></div>
+</template>
+<div v-else-if="page==='组内协作'" class="panel"><div class="bar"><h2>{{me.group}} · 组内协作</h2><small class="sync-badge">● 实时同步 · {{syncAt}}</small></div>
+<p>同一组两名负责人共享任务分配、进度与操作记录。任一负责人新增、修改或删除后，另一方会在 1 秒内看到完全一致的内容。</p>
+<form @submit.prevent="saveTask" class="grid task-form"><label>任务标题<input required maxlength="80" v-model.trim="taskForm.title"></label>
+<label>执行人<select v-model="taskForm.assignee"><option value="">未指定</option><option v-for="u in groupUsers" :value="u.id">{{u.name}}</option></select></label>
+<label>状态<select v-model="taskForm.status"><option v-for="s in taskStates">{{s}}</option></select></label>
+<label>进度（%）<input type="number" min="0" max="100" v-model.number="taskForm.progress"></label>
+<label>截止日期<input type="date" v-model="taskForm.due"></label>
+<label class="full">任务说明<input maxlength="200" v-model.trim="taskForm.detail"></label>
+<div class="full"><button class="primary">{{taskForm.id?'保存修改':'新增任务'}}</button><button type="button" v-if="taskForm.id" @click="resetTask">取消编辑</button></div></form>
+<div class="scroll"><table><thead><tr><th>任务</th><th>执行人</th><th>状态</th><th>进度</th><th>截止</th><th>最后更新</th><th>操作</th></tr></thead>
+<tbody><tr v-for="t in tasks"><td>{{t.title}}<small>{{t.detail}}</small></td><td>{{userName(t.assignee)||'未指定'}}</td><td><mark>{{t.status}}</mark></td><td><div class="progress"><span :style="{width:(t.progress||0)+'%'}"></span><small>{{t.progress||0}}%</small></div></td><td>{{t.due||'—'}}</td><td>{{userName(t.updatedBy)}}<small>{{t.updated.replace('T',' ').slice(0,16)}}</small></td><td><button @click="editTask(t)">编辑</button><button @click="deleteTask(t)">删除</button></td></tr></tbody></table></div>
+<el-empty v-if="!tasks.length" description="暂无组内任务"></el-empty>
+<div class="sub-block"><h3>组内操作记录</h3><p v-if="!logs.length">暂无记录</p><div class="notice" v-for="l in logs.slice(0,20)"><span>{{l.stamp.replace('T',' ').slice(0,16)}} · {{userName(l.actor)}} · {{l.verb}}</span><small>{{l.reason}}</small></div></div></div>
+<div v-else-if="page==='个人资料'" class="panel profile"><h2>个人资料</h2>
+<form @submit.prevent="saveProfile" class="grid"><label>姓名<input required v-model.trim="profileForm.name"></label>
+<label>组别<select v-model="profileForm.group" :disabled="leaderRole"><option v-for="g in groups">{{g}}</option></select></label>
+<label>联系电话<input required type="tel" v-model.trim="profileForm.phone"></label>
+<label>工号 / 学号<input :value="me.no" disabled></label>
+<label>角色<input :value="roleNames[me.role]" disabled></label>
+<label>可预约权限<input :value="canBook?'是':'否'" disabled></label>
+<label class="full">新密码（留空则不修改）<input type="password" minlength="6" placeholder="至少 6 位" v-model="profileForm.password"></label>
+<div class="full"><button class="primary">保存资料</button></div></form>
+<small v-if="leaderRole">组内负责人如需变更组别，请先在「组员管理」中转移负责人权限。</small></div>
+<div v-else-if="page==='组员管理'" class="panel"><h2>{{me.group}} · 组员管理</h2>
+<p>本组最多 2 名负责人，两名负责人权限完全一致，组内成员、任务、进度与操作记录实时共享；普通只读账号不限。</p>
+<div class="scroll"><table><thead><tr><th>姓名 / 工号</th><th>组别</th><th>联系电话</th><th>角色</th><th>可预约</th><th>操作</th></tr></thead>
+<tbody><tr v-for="u in groupUsers"><td>{{u.name}}<small>{{u.no}}</small></td><td>{{u.group}}</td><td>{{u.phone}}</td><td><mark>{{roleNames[u.role]}}</mark></td><td>{{u.role==='leader'||u.book?'是':'否'}}</td>
+<td><template v-if="u.role!=='super'"><button v-if="u.role==='member'" @click="setBook(u,!u.book)">{{u.book?'关闭预约权限':'开启预约权限'}}</button><button v-if="u.role==='member'&&u.id!==me.id" @click="askLeader(u)">申请调整负责人</button><button @click="openUserEdit(u)">编辑资料</button><button @click="resetUserPassword(u)">初始化密码</button></template></td></tr></tbody></table></div>
+<div class="sub-block"><h3>负责人调整申请</h3>
+<p v-if="!groupTransfers.length">暂无申请记录</p>
+<div class="notice" v-for="t in groupTransfers"><span>{{t.created.replace('T',' ').slice(0,16)}} · {{userName(t.from)}} → {{userName(t.to)}}</span><mark>{{t.status}}</mark><small v-if="t.note">{{t.note}}</small></div></div></div>
+<div v-else-if="page==='账号与权限'" class="panel"><h2>账号与权限</h2>
+<div class="sub-block"><h3>总审核权限转移</h3>
+<p>总审核账号负责人员管理与全部预约审核，可直接把总审核权限转交给任意账号；转交后本人变为普通账号。</p>
+<div class="inline-form"><select v-model="superTarget"><option value="">选择目标账号</option><option v-for="u in transferCandidates" :value="u.id">{{u.name}} · {{u.group}} · {{u.no}}</option></select><button class="primary" :disabled="!superTarget" @click="transferSuper">转移总审核</button></div></div>
+<div class="sub-block"><h3>负责人转移审批</h3>
+<p v-if="!pendingTransfers.length">暂无待审核的转移申请</p>
+<div class="notice" v-for="t in pendingTransfers"><span>{{t.created.replace('T',' ').slice(0,16)}} · {{userName(t.from)}} → {{userName(t.to)}}（{{t.group}}）</span><small>{{t.note}}</small><span class="row-actions"><button class="blue" @click="decideTransfer(t,true)">通过</button><button @click="decideTransfer(t,false)">驳回</button></span></div></div>
+<div class="sub-block"><h3>全部账号</h3>
+<div class="scroll"><table><thead><tr><th>姓名 / 工号</th><th>组别</th><th>联系电话</th><th>角色</th><th>可预约</th><th>操作</th></tr></thead>
+<tbody><tr v-for="u in users"><td>{{u.name}}<small>{{u.no}}</small></td><td>{{u.group}}</td><td>{{u.phone}}</td><td><mark>{{roleNames[u.role]}}</mark></td><td>{{u.role==='leader'||u.book?'是':'否'}}</td>
+<td><template v-if="u.role!=='super'"><template v-if="u.role==='member'"><button @click="setBook(u,!u.book)">{{u.book?'关闭预约权限':'开启预约权限'}}</button><button @click="appointLeader(u)">直接设为负责人</button></template><button v-else-if="u.role==='leader'" @click="removeLeader(u)">取消负责人</button><button @click="openUserEdit(u)">编辑资料</button><button @click="resetUserPassword(u)">初始化密码</button></template></td></tr></tbody></table></div></div></div>
+<div v-else-if="page==='通知提醒'" class="panel"><div class="bar"><h2>通知提醒</h2><button :disabled="!unread.length" @click="markAllRead">全部标记已读</button></div>
+<p>临时借用免审核，系统会在预约生效时提醒总审核人员；负责人转移申请也会在此提示。</p>
+<p v-if="!notices.length">暂无通知</p>
+<div class="notice" v-for="n in notices" :class="{unread:n.read!=='true'}"><span>{{n.created.replace('T',' ').slice(0,16)}} {{n.text}}</span><button v-if="n.read!=='true'" @click="markRead(n)">标记已读</button></div></div>
+<div v-else-if="page==='基础配置'" class="panel"><p>多个值用英文逗号分隔，修改后对新申请生效。日期格式为 YYYY-MM-DD。审批流程按角色自动确定：组内负责人初审，总审核终审。</p>
+<form @submit.prevent="save('配置',settings)" class="grid"><label v-for="(v,k) in cfgLabels">{{v}}<input v-model="settings[k]"></label><label>变更原因<input required v-model="settings.reason"></label><div><button class="primary">保存配置</button></div></form></div>
+<div v-else-if="page==='操作日志'" class="panel"><input placeholder="搜索日志" v-model="search">
+<details v-for="l in logs.filter(l=>JSON.stringify(l).includes(search))"><summary>{{l.stamp.replace('T',' ')}} · {{l.actor}} · {{l.verb}} · {{l.target_id}}　{{l.reason}}</summary><pre>变更前 {{l.previous_data}}\n变更后 {{l.new_data}}</pre></details></div>
+<div v-else class="panel">
+<div class="filters" v-if="page!=='待我审批'&&page!=='我的预约'"><select v-model="filter.room"><option value="">全部会议室</option><option v-for="r in rooms" :value="r.id">{{r.name}}</option></select>
+<input type="date" v-model="filter.from">至<input type="date" v-model="filter.to">
+<input placeholder="申请人" v-model="filter.name">
+<select v-model="filter.status"><option value="">全部状态</option><option v-for="x in statuses">{{x}}</option></select>
+<select v-model="filter.mode"><option value="">全部预约类型</option><option v-for="m in modes">{{m}}</option></select>
+<select v-model="filter.type"><option value="">全部用途类型</option><option v-for="x in types">{{x}}</option></select>
+<button @click="filter={}">重置</button>
+<a v-if="superRole" :href="'/api/export?from='+(filter.from||'1900-01-01')+'&to='+(filter.to||'9999-12-31')+'&room='+(filter.room||'')">按日期及会议室导出 Excel</a></div>
+<template v-if="page==='统计分析'"><p>按已通过和已使用的预约统计次数，使用时长按签到至离场计算，未登记离场时以已结束的计划时段终点计算。</p><div id="chart"></div></template>
+<template v-else><div class="scroll"><table><thead><tr><th>预约主题 / 编号</th><th>时间与地点</th><th>申请人</th><th>预约类型 / 状态</th><th>操作</th></tr></thead>
+<tbody><tr v-for="b in rows"><td>{{b.title}}<small>{{b.id}}</small></td><td>{{roomName(b.room)}} · {{b.start.slice(0,10)}}<small>{{fmt(b.start)}} – {{fmt(b.end)}}</small></td><td>{{b.applicant}}<small>{{b.team}}</small></td><td><mark :class="{warn:b.mode==='长期占用',loose:b.mode==='临时借用'}">{{b.mode||'常规预约'}}</mark><mark>{{b.status}}</mark><small>{{b.note}}</small></td>
+<td><button @click="detail=b">详情</button>
+<template v-if="pending.includes(b)"><button class="blue" @click="act('通过',b)">通过</button><button @click="act('驳回',b)">驳回</button></template>
+<template v-if="canEdit(b)"><button v-if="b.start>clock&&!b.arrival" @click="edit(b)">变更</button><button v-if="b.end>clock&&!b.arrival" @click="act('取消',b)">取消</button></template>
+<template v-if="canSign(b)&&!b.arrival"><button class="blue" @click="checkin(b)">签到</button><button @click="openCheckin(b)">拍照签到</button></template>
+<button v-if="canSign(b)&&b.arrival" @click="act('离场',b)">离场</button></td></tr></tbody></table></div>
+<el-empty v-if="!rows.length" description="暂无相关记录"></el-empty></template></div>
+</section></main>
+<el-dialog v-model="open" class="reservation" :title="dialogTitle" width="min(660px,94vw)" align-center :close-on-click-modal="false">
+<form class="grid" @submit.prevent="submit">
+<template v-if="action==='会议室'"><label v-for="(v,k) in roomLabels">{{v}}<input v-model="form[k]" :disabled="k==='id'&&existing"></label><label>状态<select v-model="form.state"><option v-for="t in split(config.states)">{{t}}</option></select></label></template>
+<template v-else>
+<div class="room-summary full"><div class="photo" :class="'space'+form.room"></div><label>会议室<select required v-model="form.room"><option v-for="r in rooms" :disabled="r.state!=='可用'" :value="r.id">{{displayRoom(r)}}</option></select></label>
+<small v-if="chosen">可容纳 {{chosen.capacity}} 人<br>{{chosen.equipment==='无'?'无投影仪':chosen.equipment}}</small></div>
+<label v-if="action!=='变更'">预约类型<select v-model="form.mode"><option v-for="m in modeOptions" :value="m.v">{{m.t}}</option></select></label>
+<label v-else>预约类型<input :value="form.mode||'常规预约'" disabled></label>
+<label>开始时间<input required type="datetime-local" step="60" v-model="form.start"></label>
+<label>结束时间<input required type="datetime-local" step="60" v-model="form.end"></label>
+<div class="quick-temp full" v-if="form.mode==='临时借用'"><small>临时借用时长（10–30 分钟）</small><button type="button" v-for="m in [10,15,20,25,30]" @click="setTemp(m)">{{m}} 分钟</button></div>
+<small class="full timing">{{timing}}</small>
+<label class="full">会议主题<input required maxlength="60" placeholder="填写本次会议名称" v-model="form.title"></label>
+<template v-if="form.mode!=='临时借用'">
+<label v-if="form.mode==='常规预约'">活动类型<select required v-model="form.type"><option v-for="t in types">{{t}}</option></select></label>
+<label v-if="form.mode!=='固定排期'">参会人数<input required type="number" min="1" :max="chosen?.capacity" v-model="form.count"></label>
+<label v-if="form.mode!=='固定排期'">所需设备（选填）<input placeholder="如投影仪、麦克风" v-model="form.equipment"></label>
+<label class="full" v-if="form.mode!=='固定排期'">用途说明<input required placeholder="简述会议用途" v-model="form.purpose"></label>
+</template>
+<label>使用责任人<input required placeholder="姓名" v-model="form.person"></label>
+<label>联系方式<input required type="tel" placeholder="联系电话" v-model="form.phone"></label>
+<label class="full upload" v-if="form.mode==='长期占用'">审批单图片
+<input type="file" accept="image/*" @change="pickImage">
+<img v-if="imageData" :src="imageData" alt="审批单预览" class="approval-preview">
+<small v-else-if="form.approval==='有'">已上传审批单，可重新选择图片替换</small>
+<small v-else>长期占用须上传图片审批单，支持 JPG、PNG。</small></label>
+<label v-if="action==='变更'" class="full">操作原因<input required v-model="form.reason"></label>
+</template>
+<div class="dialog-actions full"><small role="alert">{{checks}}</small><button type="button" @click="open=false">取消</button><button class="primary" :disabled="busy||!!checks">{{busy?'提交中…':'确认'+(action==='变更'?'变更':form.mode||'')}}</button></div></form></el-dialog>
+<el-dialog :model-value="!!userEdit" @close="userEdit=null" :title="'编辑资料 · '+(userEdit?.name||'')" width="min(520px,94vw)" align-center :close-on-click-modal="false">
+<form v-if="userEdit" class="grid" @submit.prevent="saveUserEdit">
+<label>姓名<input required maxlength="20" v-model.trim="userEdit.name"></label>
+<label>联系电话<input required type="tel" v-model.trim="userEdit.phone"></label>
+<label>组别<select v-model="userEdit.group" :disabled="!superRole||userEdit.role==='leader'"><option v-for="g in groups">{{g}}</option></select></label>
+<label>工号 / 学号<input :value="userEdit.no" disabled></label>
+<label class="full">修改原因<input required maxlength="60" placeholder="请填写修改原因" v-model.trim="userEdit.reason"></label>
+<div class="dialog-actions full"><button type="button" @click="userEdit=null">取消</button><button class="primary" :disabled="busy">{{busy?'保存中…':'保存修改'}}</button></div>
+</form></el-dialog>
+<el-dialog :model-value="!!detail" @close="detail=null" title="预约详情" width="min(560px,94vw)"><template v-if="detail"><p v-for="(v,k) in detailLabels" v-show="detail[k]!==undefined&&detail[k]!==''">{{v}}　{{detail[k]}}</p>
+<div v-if="detail.approval==='有'"><small>审批单</small><img :src="'/api/approval?id='+detail.id" alt="审批单" class="approval-img"></div>
+<div v-if="detail.checkin==='有'"><small>签到照片</small><img :src="'/api/checkin?id='+detail.id" alt="签到照片" class="approval-img"></div></template></el-dialog>
+<el-dialog v-model="signOpen" class="reservation checkin" title="拍照签到" width="min(560px,94vw)" align-center :close-on-click-modal="false" @closed="closedCheckin">
+<template v-if="signTarget">
+<p class="checkin-meta">{{signTarget.title}}　{{roomName(signTarget.room)}}　{{fmt(signTarget.start)}} – {{fmt(signTarget.end)}}</p>
+<div class="camera" v-show="!signPhoto">
+<video ref="videoEl" muted playsinline autoplay></video>
+<div v-if="!camReady" class="camera-tip">{{camError||'正在打开摄像头…'}}</div>
+</div>
+<img v-if="signPhoto" :src="signPhoto" alt="签到照片预览" class="approval-img checkin-shot">
+<div class="checkin-actions">
+<button class="primary" type="button" v-if="!signPhoto" :disabled="!camReady" @click="shoot">拍摄</button>
+<label class="file-btn">选择照片<input type="file" accept="image/*" capture="environment" @change="pickSignPhoto"></label>
+<button type="button" v-if="signPhoto" @click="retake">重拍</button>
+</div>
+<label class="checkin-note">备注（选填）<input v-model.trim="signNote" maxlength="40" placeholder="如：现场已就位"></label>
+<div class="dialog-actions"><small role="alert">拍照签到会保存现场照片，用于核对实际使用情况。</small><button type="button" @click="closeCheckin">取消</button><button class="primary" :disabled="busy||!signPhoto" @click="submitCheckin">{{busy?'提交中…':'确认签到'}}</button></div>
+</template></el-dialog>
+</template></div>
+<script src="vue.js"></script><script src="element.js"></script><script src="echarts.js"></script><script src="liquid.js"></script><script src="mock-api.js"></script><script src="app.js?v=8"></script></body></html>
